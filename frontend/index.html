@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>surface-defect-gradcam — Inspection Console</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Status Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <circle cx="9.5" cy="9.5" r="2.5"></circle>
+            <path d="M14 14l4 4"></path>
+            <path d="M14 18l4-4"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>surface-defect-gradcam</h1>
+          <p class="subtitle">Surface Defect Classification &amp; Grad-CAM Interpretability Console</p>
+        </div>
+      </div>
+
+      <div class="status-pill" id="health-pill" role="status" aria-live="polite">
+        <span class="status-dot offline" id="health-dot"></span>
+        <span class="status-label" id="health-status">CONNECTING</span>
+        <span class="status-divider"></span>
+        <span class="mono status-meta" id="health-device">—</span>
+        <span class="status-divider"></span>
+        <span class="mono status-meta" id="health-model">—</span>
+        <span class="status-divider"></span>
+        <span class="mono status-meta" id="health-ckpt">—</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Mode Switcher -->
+      <section class="mode-bar" aria-label="Inspection Mode">
+        <div class="mode-switcher" role="tablist">
+          <button type="button" class="mode-btn active" id="mode-predict-btn" role="tab" aria-selected="true">
+            Single Patch <span class="mono mode-route">/predict</span>
+          </button>
+          <button type="button" class="mode-btn" id="mode-scan-btn" role="tab" aria-selected="false">
+            Full Photo Scan <span class="mono mode-route">/scan</span>
+          </button>
+        </div>
+
+        <div class="grid-selector" id="grid-selector" hidden>
+          <span class="grid-label">Grid Size</span>
+          <div class="grid-pills">
+            <button type="button" class="grid-pill mono" data-grid="2">2×2</button>
+            <button type="button" class="grid-pill mono active" data-grid="3">3×3</button>
+            <button type="button" class="grid-pill mono" data-grid="4">4×4</button>
+            <button type="button" class="grid-pill mono" data-grid="5">5×5</button>
+            <button type="button" class="grid-pill mono" data-grid="6">6×6</button>
+            <button type="button" class="grid-pill mono" data-grid="8">8×8</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Upload + Controls Card -->
+      <section class="card upload-card" aria-label="Image Upload and Controls">
+        <div class="card-header">
+          <div class="slot-title">
+            <span class="slot-index mono">01</span>
+            <h2>Surface Sample Input</h2>
+          </div>
+          <button type="button" class="btn-ghost" id="clear-btn" hidden>Clear</button>
+        </div>
+
+        <div class="upload-layout">
+          <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload surface image">
+            <input type="file" id="file-input" accept="image/*" hidden />
+            <div class="dropzone-empty" id="dropzone-empty">
+              <svg class="upload-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <p class="drop-title">Drop metal surface image or click to browse</p>
+              <p class="drop-hint mono">PNG · JPG · WebP &nbsp;|&nbsp; resized to 224×224 for inference</p>
+            </div>
+            <div class="dropzone-ready" id="dropzone-ready" hidden>
+              <span class="file-chip mono" id="file-name">—</span>
+              <span class="file-dims mono" id="file-dims">—</span>
+            </div>
+          </div>
+
+          <div class="controls-panel">
+            <div class="control-group">
+              <div class="control-label-row">
+                <label for="alpha-slider">Grad-CAM Overlay Opacity</label>
+                <span class="mono control-value" id="alpha-value">45%</span>
+              </div>
+              <input
+                type="range"
+                id="alpha-slider"
+                min="0"
+                max="100"
+                step="5"
+                value="45"
+                aria-label="Grad-CAM overlay opacity"
+              />
+              <p class="control-hint">Slide to blend heatmap attention over the original surface patch.</p>
+            </div>
+
+            <div class="control-group toggle-row">
+              <label class="toggle-label" for="overlay-toggle">
+                <input type="checkbox" id="overlay-toggle" checked />
+                <span>Show Grad-CAM Heatmap</span>
+              </label>
+              <label class="toggle-label" for="autoprep-toggle" title="Square center-crop, CLAHE lighting normalization, and grayscale alignment">
+                <input type="checkbox" id="autoprep-toggle" checked />
+                <span>Auto-prep phone photo</span>
+              </label>
+            </div>
+
+            <div class="warning-pills" id="warning-pills" hidden aria-live="polite"></div>
+
+            <button type="button" class="btn-primary" id="analyze-btn" disabled>
+              <span class="spinner" id="analyze-spinner" hidden></span>
+              <span id="analyze-label">Analyze Defect</span>
+            </button>
+            <p class="error-banner" id="error-banner" hidden></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Side-by-Side Comparison -->
+      <section class="compare-grid" aria-label="Original vs Grad-CAM Comparison">
+        <article class="card">
+          <div class="card-header">
+            <div class="slot-title">
+              <span class="slot-index mono">02</span>
+              <h2 id="left-panel-title">Original Surface</h2>
+            </div>
+            <span class="mono meta-tag" id="orig-meta">Awaiting image</span>
+          </div>
+          <div class="image-frame" id="original-frame">
+            <span class="frame-placeholder">No sample loaded</span>
+            <img id="original-img" alt="Original uploaded surface patch" hidden />
+            <div class="tile-highlight-box" id="tile-highlight-box" hidden>
+              <span class="tile-highlight-label mono" id="tile-highlight-label"></span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <div class="slot-title">
+              <span class="slot-index mono">03</span>
+              <h2 id="right-panel-title">Grad-CAM Attention</h2>
+            </div>
+            <span class="mono meta-tag" id="cam-meta">Peak: — | Area: —</span>
+          </div>
+          <div class="image-frame overlay-stage" id="cam-frame">
+            <span class="frame-placeholder" id="cam-placeholder">Run analysis to render heatmap</span>
+            <img id="cam-base-img" class="stage-layer" alt="Original base for Grad-CAM blend" hidden />
+            <img id="cam-overlay-img" class="stage-layer stage-overlay" alt="Grad-CAM heatmap overlay" hidden />
+          </div>
+        </article>
+      </section>
+
+      <!-- Prediction Metrics & Top-3 Bars -->
+      <section class="card result-card" aria-label="Classification Results">
+        <div class="result-header">
+          <div>
+            <p class="section-eyebrow mono">PREDICTION VERDICT</p>
+            <div class="verdict-row">
+              <h2 class="verdict-class mono" id="pred-class">—</h2>
+              <span class="band-badge mono" id="conf-band" hidden>—</span>
+            </div>
+          </div>
+          <div class="metrics-strip">
+            <div class="metric-box">
+              <span class="metric-label">Confidence</span>
+              <span class="metric-value mono" id="pred-conf">—</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Latency</span>
+              <span class="metric-value mono" id="pred-latency">—</span>
+            </div>
+            <div class="metric-box">
+              <span class="metric-label">Activated Area</span>
+              <span class="metric-value mono" id="pred-area">—</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="probs-list" id="probs-list">
+          <p class="empty-note">Top-3 class probabilities will appear here after inference.</p>
+        </div>
+
+        <div class="tile-summary" id="tile-summary" hidden>
+          <p class="section-eyebrow mono">TILE SCAN SUMMARY</p>
+          <div class="tile-grid" id="tile-grid"></div>
+        </div>
+
+        <p class="ckpt-notice" id="ckpt-notice" hidden>
+          Note: running with un-finetuned backbone fallback weights. Train a checkpoint with
+          <code class="mono">python -m src.train --synthetic-demo</code> for calibrated defect predictions.
+        </p>
+      </section>
+
+      <!-- Session History -->
+      <section class="card" aria-label="Session History">
+        <div class="card-header">
+          <div class="slot-title">
+            <span class="slot-index mono">04</span>
+            <h2>Session History</h2>
+          </div>
+          <button type="button" class="btn-ghost" id="clear-history-btn" hidden>Clear History</button>
+        </div>
+        <div class="history-wrap">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>File</th>
+                <th>Predicted Class</th>
+                <th>Confidence</th>
+                <th>Band</th>
+                <th>Activated %</th>
+                <th>Latency</th>
+              </tr>
+            </thead>
+            <tbody id="history-body">
+              <tr class="history-empty-row">
+                <td colspan="7">No inspections run in this session yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
